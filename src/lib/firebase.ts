@@ -1,18 +1,23 @@
-import { initializeApp } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
+import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
+import { getFirestore, Firestore } from 'firebase/firestore';
+import config from '../../firebase-applet-config.json';
 
-// Get config from the injected file if it exists, otherwise use environment variables
-// In AI Studio, the config is automatically provided.
-const getFirebaseConfig = () => {
-  try {
-    // We can fetch the config if we want, or just rely on standard env vars if available.
-    // For AI studio web platform:
-    const config = require('../../firebase-applet-config.json');
-    return config.webConfig;
-  } catch (e) {
-    return {};
+let firebaseApp: FirebaseApp;
+let firestore: Firestore;
+
+export const getFirebaseApp = () => {
+  if (getApps().length > 0) return getApp();
+  
+  const firebaseConfig = config.webConfig;
+  if (!firebaseConfig || !firebaseConfig.apiKey) {
+    console.warn('Firebase config missing apiKey. Firebase features may not work.');
   }
+  return initializeApp(firebaseConfig || {});
 };
 
-const app = initializeApp(getFirebaseConfig());
-export const db = getFirestore(app);
+export const getDb = () => {
+  if (!firestore) {
+    firestore = getFirestore(getFirebaseApp());
+  }
+  return firestore;
+};

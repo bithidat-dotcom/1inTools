@@ -5,8 +5,11 @@ import { useAppStore } from '../store';
 
 export default function SocialDownloader() {
   const [url, setUrl] = useState('');
+  const [format, setFormat] = useState<'mp4' | 'mp3'>('mp4');
   const [isFetching, setIsFetching] = useState(false);
-  const [result, setResult] = useState<{ url: string, status: string, text?: string } | null>(null);
+  const [result, setResult] = useState<{ url: string, status: string, text?: string, filename?: string } | null>(null);
+  const [shortUrl, setShortUrl] = useState<string | null>(null);
+  const [isShortening, setIsShortening] = useState(false);
   const [agreedToPolicy, setAgreedToPolicy] = useState(false);
   
   const { incrementStat, addNotification } = useAppStore();
@@ -21,9 +24,10 @@ export default function SocialDownloader() {
 
     setIsFetching(true);
     setResult(null);
+    setShortUrl(null);
 
     try {
-      const response = await axios.post('/api/social-download', { url });
+      const response = await axios.post('/api/social-download', { url, format });
       setResult(response.data);
       
       if (response.data.status === 'stream' || response.data.status === 'redirect') {
@@ -38,6 +42,25 @@ export default function SocialDownloader() {
     } finally {
       setIsFetching(false);
     }
+  };
+
+  const handleShorten = async () => {
+    if (!result?.url) return;
+    setIsShortening(true);
+    try {
+      const response = await axios.post('/api/shorten', { originalUrl: result.url });
+      setShortUrl(response.data.shortUrl);
+      addNotification('Short link generated!', 'success');
+    } catch (err) {
+      addNotification('Failed to generate short link.', 'error');
+    } finally {
+      setIsShortening(false);
+    }
+  };
+
+  const getProxyUrl = () => {
+    if (!result?.url) return '';
+    return `/api/proxy-download?url=${encodeURIComponent(result.url)}&filename=${encodeURIComponent(result.filename || `download.${format}`)}`;
   };
 
   return (
@@ -63,14 +86,24 @@ export default function SocialDownloader() {
               required
             />
           </div>
-          <button 
-            type="submit"
-            disabled={isFetching}
-            className="bg-[#272B25] text-white px-8 py-4 rounded-lg font-medium hover:bg-gray-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-70 shadow-sm min-w-[160px]"
-          >
-            {isFetching ? <Loader2 className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5" />}
-            Get Video
-          </button>
+          <div className="flex gap-2">
+            <select 
+              value={format}
+              onChange={(e) => setFormat(e.target.value as 'mp4' | 'mp3')}
+              className="p-4 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#77F81E] text-[#272B25] bg-white shadow-sm font-medium"
+            >
+              <option value="mp4">MP4</option>
+              <option value="mp3">MP3</option>
+            </select>
+            <button 
+              type="submit"
+              disabled={isFetching}
+              className="bg-[#272B25] text-white px-8 py-4 rounded-lg font-medium hover:bg-gray-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-70 shadow-sm min-w-[160px]"
+            >
+              {isFetching ? <Loader2 className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5" />}
+              Get Link
+            </button>
+          </div>
         </div>
 
         <div className="flex items-start gap-3 bg-gray-50 p-4 rounded-lg border border-gray-200">
@@ -92,22 +125,67 @@ export default function SocialDownloader() {
           <div className="w-12 h-12 bg-[#77F81E] rounded-full flex items-center justify-center mb-4 shadow-lg shadow-[#77F81E]/20">
             <ShieldCheck className="w-6 h-6 text-[#272B25]" />
           </div>
-          <p className="text-base font-bold text-[#272B25] mb-6 text-center">Video link processed successfully!</p>
+          <p className="text-base font-bold text-[#272B25] mb-6 text-center">Your link is ready!</p>
           
-          <a 
-            href={result.url} 
-            target="_blank" 
-            rel="noreferrer"
-            className="bg-[#77F81E] text-[#272B25] flex items-center gap-3 px-10 py-4 rounded-xl font-bold hover:bg-[#68e019] transition-all transform hover:scale-105 active:scale-95 w-full sm:w-auto justify-center shadow-lg shadow-[#77F81E]/20"
-            onClick={() => addNotification('Download started', 'info')}
-          >
-            <Download className="w-6 h-6" /> Download Now
-          </a>
+          {result.url && (result.url.includes('.mp4') || result.url.includes('.webm')) && format === 'mp4' && (
+            <div className="w-full mb-6 rounded-lg overflow-hidden bg-black aspect-video flex items-center justify-center">
+              <video 
+                src={result.url} 
+                controls 
+                className="max-h-full max-w-full"
+                poster="/img/mainForm/search-panel-img.png"
+              >
+                Your browser does not support the video tag.
+              </video>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-4 w-full justify-center">
+            <a 
+              href={getProxyUrl()} 
+              target="_blank" 
+              rel="noreferrer"
+              download={result.filename || `download.${format}`}
+              className="bg-[#77F81E] text-[#272B25] flex items-center gap-3 px-8 py-4 rounded-xl font-bold hover:bg-[#68e019] transition-all transform hover:scale-105 active:scale-95 justify-center shadow-lg shadow-[#77F81E]/20"
+              onClick={() => addNotification('Download starting...', 'info')}
+            >
+              <Download className="w-6 h-6" /> Download {format.toUpperCase()}
+            </a>
+
+            {!shortUrl ? (
+              <button 
+                onClick={handleShorten}
+                disabled={isShortening}
+                className="bg-[#272B25] text-white flex items-center gap-3 px-8 py-4 rounded-xl font-bold hover:bg-gray-800 transition-all transform hover:scale-105 active:scale-95 justify-center disabled:opacity-70"
+              >
+                {isShortening ? <Loader2 className="w-6 h-6 animate-spin" /> : <LinkIcon className="w-6 h-6" />}
+                Get Short Link
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 bg-white border border-gray-200 p-2 rounded-xl">
+                <input 
+                  type="text" 
+                  readOnly 
+                  value={shortUrl} 
+                  className="bg-transparent text-sm font-mono px-3 py-2 focus:outline-none min-w-[200px]"
+                />
+                <button 
+                  onClick={() => {
+                    navigator.clipboard.writeText(shortUrl);
+                    addNotification('Copied!', 'success');
+                  }}
+                  className="bg-gray-100 p-2 rounded-lg hover:bg-gray-200"
+                >
+                  <Copy className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
           
           <div className="mt-6 flex items-start gap-2 max-w-sm">
             <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
             <p className="text-[11px] text-gray-400 text-center">
-              If the download doesn't start automatically, right-click the button and select <strong>"Save link as..."</strong>.
+              Your link is valid for 24 hours. For direct downloads, please use the <strong>Download</strong> button.
             </p>
           </div>
         </div>

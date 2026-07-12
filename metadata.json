@@ -1,6 +1,6 @@
 {
   "name": "1InTools",
-  "description": "An all-in-one web utility app featuring PNG to JPG conversion, Image to Link hosting, File to ZIP archiving, and Video to MP3 conversion.",
+  "description": "An all-in-one web utility app featuring Social Media Downloader (Video/MP3), Link Shortener, Image Hosting, and File Converters.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

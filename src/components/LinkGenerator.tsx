@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link2, Copy, Check, Loader2, ArrowRight } from 'lucide-react';
-import { db } from '../lib/firebase';
+import { getDb } from '../lib/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { useAppStore } from '../store';
 
@@ -9,6 +9,7 @@ export default function LinkGenerator() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [shortLink, setShortLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [agreedToPolicy, setAgreedToPolicy] = useState(false);
   
   const { incrementStat, addNotification } = useAppStore();
 
@@ -24,6 +25,10 @@ export default function LinkGenerator() {
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url) return;
+    if (!agreedToPolicy) {
+      addNotification('Please agree to our policies first.', 'error');
+      return;
+    }
 
     let finalUrl = url;
     if (!/^https?:\/\//i.test(finalUrl)) {
@@ -35,7 +40,8 @@ export default function LinkGenerator() {
 
     try {
       const code = generateShortCode();
-      const newDocRef = doc(db, 'shortlinks', code);
+      const firestore = getDb();
+      const newDocRef = doc(firestore, 'shortlinks', code);
       
       await setDoc(newDocRef, {
         originalUrl: finalUrl,
@@ -73,23 +79,38 @@ export default function LinkGenerator() {
       <h2 className="text-2xl font-bold text-[#272B25] mb-2">Link Shortener</h2>
       <p className="text-gray-500 mb-8 text-center">Transform long, ugly URLs into clean, manageable short links.</p>
 
-      <form onSubmit={handleGenerate} className="w-full flex flex-col sm:flex-row gap-3 mb-6">
-        <input 
-          type="text" 
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="Paste your long URL here..."
-          className="flex-1 p-4 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#77F81E] focus:border-transparent text-[#272B25]"
-          required
-        />
-        <button 
-          type="submit"
-          disabled={isGenerating || !url}
-          className="bg-[#272B25] text-white px-8 py-4 rounded-lg font-medium hover:bg-gray-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-70"
-        >
-          {isGenerating ? <Loader2 className="w-5 h-5 animate-spin" /> : <ArrowRight className="w-5 h-5" />}
-          Shorten
-        </button>
+      <form onSubmit={handleGenerate} className="w-full space-y-4 mb-6">
+        <div className="flex flex-col sm:flex-row gap-3">
+          <input 
+            type="text" 
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="Paste your long URL here..."
+            className="flex-1 p-4 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#77F81E] focus:border-transparent text-[#272B25] shadow-sm"
+            required
+          />
+          <button 
+            type="submit"
+            disabled={isGenerating || !url}
+            className="bg-[#272B25] text-white px-8 py-4 rounded-lg font-medium hover:bg-gray-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-70 shadow-sm"
+          >
+            {isGenerating ? <Loader2 className="w-5 h-5 animate-spin" /> : <ArrowRight className="w-5 h-5" />}
+            Shorten
+          </button>
+        </div>
+
+        <div className="flex items-start gap-3 bg-gray-50 p-4 rounded-lg border border-gray-200">
+          <input 
+            type="checkbox" 
+            id="short-policy" 
+            checked={agreedToPolicy}
+            onChange={(e) => setAgreedToPolicy(e.target.checked)}
+            className="mt-1 w-4 h-4 text-[#77F81E] border-gray-300 rounded focus:ring-[#77F81E]"
+          />
+          <label htmlFor="short-policy" className="text-xs text-gray-500 leading-relaxed cursor-pointer select-none">
+            I agree to use this shortener in accordance with the <span className="text-[#272B25] font-semibold underline">Terms of Service</span>. No spamming or illegal links.
+          </label>
+        </div>
       </form>
 
       {shortLink && (

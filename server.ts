@@ -10,12 +10,19 @@ import os from 'os';
 import { createServer as createViteServer } from 'vite';
 import * as admin from 'firebase-admin';
 
-if (admin.apps.length === 0) {
-  admin.initializeApp({
-    credential: admin.credential.applicationDefault()
-  });
+let db: admin.firestore.Firestore;
+
+function getDb() {
+  if (!db) {
+    if (admin.apps.length === 0) {
+      admin.initializeApp({
+        credential: admin.credential.applicationDefault()
+      });
+    }
+    db = admin.firestore();
+  }
+  return db;
 }
-const db = admin.firestore();
 
 // Configure ffmpeg
 if (ffmpegStatic) {
@@ -35,7 +42,8 @@ app.use(express.urlencoded({ extended: true }));
 app.get('/s/:shortCode', async (req, res) => {
   const shortCode = req.params.shortCode;
   try {
-    const doc = await db.collection('shortlinks').doc(shortCode).get();
+    const _db = getDb();
+    const doc = await _db.collection('shortlinks').doc(shortCode).get();
     if (doc.exists) {
       const data = doc.data();
       if (data && data.originalUrl) {
@@ -75,7 +83,7 @@ app.post('/api/video-to-mp3', upload.single('video'), (req, res) => {
     .save(outputPath);
 });
 
-// 2. Image to Link (using tmpfiles.org)
+// 2. Image to Link (using catbox.moe for permanent hosting)
 app.post('/api/image-to-link', upload.single('image'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No image file provided' });
@@ -83,58 +91,114 @@ app.post('/api/image-to-link', upload.single('image'), async (req, res) => {
 
   try {
     const formData = new FormData();
-    formData.append('file', fs.createReadStream(req.file.path));
+    formData.append('reqtype', 'fileupload');
+    formData.append('fileToUpload', fs.createReadStream(req.file.path));
 
-    const response = await axios.post('https://tmpfiles.org/api/v1/upload', formData, {
+    const response = await axios.post('https://catbox.moe/user/api.php', formData, {
       headers: formData.getHeaders(),
     });
 
-    const data = response.data;
-    if (data && data.status === 'success') {
-      const url = data.data.url;
-      const directUrl = url.replace('tmpfiles.org/', 'tmpfiles.org/dl/');
-      res.json({ url: directUrl });
+    if (typeof response.data === 'string' && response.data.includes('http')) {
+      res.json({ url: response.data.trim() });
     } else {
-      res.status(500).json({ error: 'Failed to upload image' });
+      console.error('Catbox error response:', response.data);
+      res.status(500).json({ error: 'Failed to host image. Please try another file.' });
     }
-  } catch (error) {
-    console.error('Image upload error:', error);
-    res.status(500).json({ error: 'Failed to upload image' });
+  } catch (error: any) {
+    console.error('Image upload error:', error.message);
+    res.status(500).json({ error: 'Image hosting service is currently busy. Try again in a moment.' });
   } finally {
     fs.unlink(req.file.path, () => {});
   }
 });
 
-// 3. Social Media Downloader Proxy (Enhanced)
+// 3. Social Media Downloader Proxy (Enhanced with better error handling)
 app.post('/api/social-download', async (req, res) => {
-  const { url } = req.body;
+  const { url, format } = req.body;
   if (!url) {
     return res.status(400).json({ error: 'Please provide a valid URL' });
   }
 
   try {
+    // cobalt API (co.wuk.sh)
     const response = await axios.post('https://co.wuk.sh/api/json', {
       url: url,
-      vQuality: "1080", // Higher quality
-      filenamePattern: "classic",
-      isAudioOnly: false,
-      isNoTTWatermark: true
+      vQuality: "1080",
+      filenamePattern: "pretty",
+      isAudioOnly: format === 'mp3',
+      isNoTTWatermark: true,
+      audioFormat: "mp3"
     }, {
       headers: {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
       },
-      timeout: 15000 // 15s timeout for stability
+      timeout: 25000 // Increased timeout for heavy videos
     });
 
     if (response.data.status === 'error') {
-      return res.status(400).json({ error: response.data.text || 'Service temporarily unavailable' });
+      return res.status(400).json({ error: response.data.text || 'The service could not process this link.' });
+    }
+
+    if (response.data.status === 'picker') {
+      return res.status(400).json({ error: 'This link contains multiple items. Please provide a direct link to a single video.' });
     }
 
     res.json(response.data);
   } catch (error: any) {
     console.error('Download Proxy Error:', error.message);
-    res.status(500).json({ error: 'The video could not be fetched. Ensure it is a public link from a supported platform.' });
+    const msg = error.response?.data?.text || 'Failed to fetch video. Ensure the link is public and supported.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// 4. Proxy Download to force file save
+app.get('/api/proxy-download', async (req, res) => {
+  const { url, filename } = req.query;
+  if (!url) return res.status(400).send('URL required');
+
+  try {
+    const response = await axios({
+      method: 'get',
+      url: url as string,
+      responseType: 'stream',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+      }
+    });
+
+    res.setHeader('Content-Disposition', `attachment; filename="${filename || 'download.mp4'}"`);
+    response.data.pipe(res);
+  } catch (err: any) {
+    console.error('Proxy Download Error:', err.message);
+    res.status(500).send('Failed to proxy download. Try right-clicking the original link.');
+  }
+});
+
+// 5. Backend Shorten API
+app.post('/api/shorten', async (req, res) => {
+  const { originalUrl } = req.body;
+  if (!originalUrl) return res.status(400).json({ error: 'URL required' });
+  
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+
+  try {
+    const _db = getDb();
+    await _db.collection('shortlinks').doc(code).set({
+      originalUrl,
+      createdAt: new Date().toISOString()
+    });
+    
+    // Use APP_URL from env or fallback to host header
+    const baseUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+    res.json({ shortUrl: `${baseUrl}/s/${code}` });
+  } catch (err) {
+    console.error('Shorten error:', err);
+    res.status(500).json({ error: 'Shortening failed' });
   }
 });
 
