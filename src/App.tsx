@@ -7,15 +7,16 @@ import React, { useState } from 'react';
 import Dashboard from './components/Dashboard';
 import ImageConverter from './components/ImageConverter';
 import ImageToLink from './components/ImageToLink';
+import LinkGenerator from './components/LinkGenerator';
 import FileToZip from './components/FileToZip';
 import VideoToMp3 from './components/VideoToMp3';
 import UnitConverter from './components/UnitConverter';
 import SocialDownloader from './components/SocialDownloader';
 import Notifications from './components/Notifications';
-import { ImageIcon, Link as LinkIcon, FileArchive, FileAudio, ArrowRightLeft, DownloadCloud, Menu, X, Home, Grid, Search } from 'lucide-react';
+import { ImageIcon, Link as LinkIcon, Link2, FileArchive, FileAudio, ArrowRightLeft, DownloadCloud, Menu, X, Home, Grid, Search } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
-type ToolId = 'home' | 'imageconv' | 'img2link' | 'file2zip' | 'vid2mp3' | 'unitconv' | 'socialdl';
+type ToolId = 'home' | 'imageconv' | 'img2link' | 'linkgen' | 'file2zip' | 'vid2mp3' | 'unitconv' | 'socialdl';
 
 export default function App() {
   const [activeTool, setActiveTool] = useState<ToolId>('home');
@@ -24,6 +25,7 @@ export default function App() {
   const tools = [
     { id: 'imageconv', name: 'Image Converter', icon: ImageIcon },
     { id: 'img2link', name: 'Image to Link', icon: LinkIcon },
+    { id: 'linkgen', name: 'Link Shortener', icon: Link2 },
     { id: 'file2zip', name: 'File to ZIP', icon: FileArchive },
     { id: 'vid2mp3', name: 'Video to MP3', icon: FileAudio },
     { id: 'unitconv', name: 'Unit Converter', icon: ArrowRightLeft },
@@ -35,6 +37,7 @@ export default function App() {
       case 'home': return <Dashboard />;
       case 'imageconv': return <ImageConverter />;
       case 'img2link': return <ImageToLink />;
+      case 'linkgen': return <LinkGenerator />;
       case 'file2zip': return <FileToZip />;
       case 'vid2mp3': return <VideoToMp3 />;
       case 'unitconv': return <UnitConverter />;

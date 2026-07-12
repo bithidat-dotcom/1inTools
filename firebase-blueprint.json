@@ -1,0 +1,19 @@
+{
+  "entities": {
+    "ShortLink": {
+      "title": "ShortLink",
+      "description": "A generated short link",
+      "type": "object",
+      "properties": {
+        "originalUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/shortlinks/{linkId}": {
+      "schema": { "$ref": "#/entities/ShortLink" },
+      "description": "Short links collection"
+    }
+  }
+}

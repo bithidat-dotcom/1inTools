@@ -1,27 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Link, Upload, Copy, Check, Loader2 } from 'lucide-react';
 import axios from 'axios';
 import { useAppStore } from '../store';
 
 export default function ImageToLink() {
-  const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   
   const { incrementStat, addNotification } = useAppStore();
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      setFile(e.target.files[0]);
-      setLink(null);
+      uploadImage(e.target.files[0]);
     }
   };
 
-  const uploadImage = async () => {
-    if (!file) return;
-
+  const uploadImage = async (file: File) => {
     setUploading(true);
+    setLink(null);
     const formData = new FormData();
     formData.append('image', file);
 
@@ -59,54 +57,60 @@ export default function ImageToLink() {
       <h2 className="text-2xl font-bold text-[#272B25] mb-2">Image to Link Host</h2>
       <p className="text-gray-500 mb-8 text-center">Upload your image and get a shareable URL instantly.</p>
       
-      <div className="w-full border-2 border-dashed border-gray-200 rounded-xl p-8 flex flex-col items-center justify-center bg-gray-50 mb-6 relative">
-        <input 
-          type="file" 
-          accept="image/*" 
-          onChange={handleFileChange} 
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" 
-        />
-        <Upload className="w-10 h-10 text-gray-400 mb-3" />
-        <span className="text-[#272B25] font-medium bg-[#77F81E] px-6 py-2 rounded-lg pointer-events-none">
-          {file ? file.name : 'Select Image File'}
-        </span>
-      </div>
-
-      {file && !link && (
-        <button 
-          onClick={uploadImage}
-          disabled={uploading}
-          className="bg-[#272B25] text-white flex items-center gap-2 px-8 py-3 rounded-lg font-medium hover:bg-gray-800 transition-colors disabled:opacity-70 w-full sm:w-auto justify-center"
+      {!link && (
+        <div 
+          onClick={() => fileInputRef.current?.click()}
+          className={`w-full border-2 border-dashed border-gray-200 rounded-xl p-12 flex flex-col items-center justify-center bg-gray-50 mb-6 relative cursor-pointer hover:border-[#77F81E] transition-all ${uploading ? 'pointer-events-none opacity-50' : ''}`}
         >
+          <input 
+            type="file" 
+            ref={fileInputRef}
+            accept="image/*" 
+            onChange={handleFileChange} 
+            className="hidden" 
+          />
           {uploading ? (
-            <><Loader2 className="w-5 h-5 animate-spin" /> Uploading...</>
+            <Loader2 className="w-12 h-12 text-[#77F81E] animate-spin mb-4" />
           ) : (
-            'Generate Link'
+            <Upload className="w-12 h-12 text-gray-400 mb-4" />
           )}
-        </button>
+          <span className="text-[#272B25] font-medium px-6 py-2 rounded-lg">
+            {uploading ? 'Uploading...' : 'Click to Select Image'}
+          </span>
+          <p className="text-xs text-gray-400 mt-2">PNG, JPG or WebP (max 10MB)</p>
+        </div>
       )}
 
       {link && (
-        <div className="w-full mt-4 p-4 bg-gray-50 border border-gray-200 rounded-lg flex flex-col items-center">
-          <p className="text-sm font-semibold text-gray-700 mb-2">Your image is live at:</p>
-          <div className="flex w-full items-center gap-2">
+        <div className="w-full mt-4 p-6 bg-gray-50 border border-gray-200 rounded-xl flex flex-col items-center animate-in fade-in slide-in-from-bottom-4">
+          <div className="w-12 h-12 bg-green-50 rounded-full flex items-center justify-center mb-4">
+            <Check className="w-6 h-6 text-green-500" />
+          </div>
+          <p className="text-sm font-semibold text-gray-700 mb-4">Your direct link is ready!</p>
+          <div className="flex w-full items-center gap-2 mb-6">
             <input 
               type="text" 
               readOnly 
               value={link} 
-              className="flex-1 p-3 border border-gray-300 rounded-md bg-white text-sm focus:outline-none"
+              className="flex-1 p-3 border border-gray-300 rounded-md bg-white text-sm font-medium focus:outline-none"
             />
             <button 
               onClick={copyToClipboard}
-              className="bg-[#77F81E] text-[#272B25] p-3 rounded-md hover:bg-[#68e019] transition-colors flex items-center justify-center"
+              className="bg-[#272B25] text-white p-3 rounded-md hover:bg-gray-800 transition-colors flex items-center justify-center"
               title="Copy to clipboard"
             >
-              {copied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+              {copied ? <Check className="w-5 h-5 text-[#77F81E]" /> : <Copy className="w-5 h-5" />}
             </button>
           </div>
-          <div className="mt-4 border border-gray-200 p-2 bg-white rounded-md max-w-xs">
-            <img src={link} alt="Uploaded" className="max-w-full h-auto" />
+          <div className="mt-2 border border-gray-200 p-2 bg-white rounded-lg shadow-inner max-w-full overflow-hidden">
+            <img src={link} alt="Uploaded" className="max-h-48 w-auto rounded" />
           </div>
+          <button 
+            onClick={() => setLink(null)}
+            className="mt-6 text-sm text-gray-500 hover:text-[#272B25] underline font-medium"
+          >
+            Upload another image
+          </button>
         </div>
       )}
     </div>

@@ -8,6 +8,14 @@ import FormData from 'form-data';
 import fs from 'fs';
 import os from 'os';
 import { createServer as createViteServer } from 'vite';
+import * as admin from 'firebase-admin';
+
+if (admin.apps.length === 0) {
+  admin.initializeApp({
+    credential: admin.credential.applicationDefault()
+  });
+}
+const db = admin.firestore();
 
 // Configure ffmpeg
 if (ffmpegStatic) {
@@ -22,6 +30,24 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // --- API ROUTES ---
+
+// Redirect Shortlinks
+app.get('/s/:shortCode', async (req, res) => {
+  const shortCode = req.params.shortCode;
+  try {
+    const doc = await db.collection('shortlinks').doc(shortCode).get();
+    if (doc.exists) {
+      const data = doc.data();
+      if (data && data.originalUrl) {
+        return res.redirect(data.originalUrl);
+      }
+    }
+    return res.status(404).send('Shortlink not found');
+  } catch (err) {
+    console.error('Error fetching shortlink:', err);
+    res.status(500).send('Internal server error');
+  }
+});
 
 // 1. Video to MP3 Endpoint
 app.post('/api/video-to-mp3', upload.single('video'), (req, res) => {
@@ -79,29 +105,36 @@ app.post('/api/image-to-link', upload.single('image'), async (req, res) => {
   }
 });
 
-// 3. Social Media Downloader Proxy (using Cobalt API)
+// 3. Social Media Downloader Proxy (Enhanced)
 app.post('/api/social-download', async (req, res) => {
   const { url } = req.body;
   if (!url) {
-    return res.status(400).json({ error: 'No URL provided' });
+    return res.status(400).json({ error: 'Please provide a valid URL' });
   }
 
   try {
     const response = await axios.post('https://co.wuk.sh/api/json', {
       url: url,
-      vQuality: "720",
-      filenamePattern: "classic"
+      vQuality: "1080", // Higher quality
+      filenamePattern: "classic",
+      isAudioOnly: false,
+      isNoTTWatermark: true
     }, {
       headers: {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
-      }
+      },
+      timeout: 15000 // 15s timeout for stability
     });
+
+    if (response.data.status === 'error') {
+      return res.status(400).json({ error: response.data.text || 'Service temporarily unavailable' });
+    }
 
     res.json(response.data);
   } catch (error: any) {
-    console.error('Social download error:', error.response?.data || error.message);
-    res.status(500).json({ error: 'Failed to fetch download link. Make sure the URL is public.' });
+    console.error('Download Proxy Error:', error.message);
+    res.status(500).json({ error: 'The video could not be fetched. Ensure it is a public link from a supported platform.' });
   }
 });
 
