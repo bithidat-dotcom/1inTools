@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Link as LinkIcon, Loader2, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Download, Link as LinkIcon, Loader2, ShieldCheck, AlertCircle, Copy } from 'lucide-react';
 import axios from 'axios';
 import { useAppStore } from '../store';
 

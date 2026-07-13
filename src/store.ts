@@ -4,6 +4,10 @@ import { persist } from 'zustand/middleware';
 interface AppState {
   stats: {
     totalActions: number;
+    tasksCompleted: number;
+    projectsActive: number;
+    teamMembers: number;
+    inventoryItems: number;
     imageConversions: number;
     linksGenerated: number;
     zipsCreated: number;
@@ -12,6 +16,18 @@ interface AppState {
     socialDownloads: number;
   };
   incrementStat: (key: keyof AppState['stats']) => void;
+  
+  // Business State
+  projects: Array<{ id: string; name: string; status: 'active' | 'completed' | 'on-hold'; progress: number }>;
+  team: Array<{ id: string; name: string; role: string; status: 'online' | 'offline' }>;
+  
+  addProject: (project: Omit<AppState['projects'][0], 'id'>) => void;
+  addTeamMember: (member: Omit<AppState['team'][0], 'id'>) => void;
+  setProjects: (projects: AppState['projects']) => void;
+  setTeam: (team: AppState['team']) => void;
+  
+  isAdmin: boolean;
+  setAdmin: (isAdmin: boolean) => void;
   
   notifications: Array<{ id: string; message: string; type: 'success' | 'error' | 'info' }>;
   addNotification: (message: string, type?: 'success' | 'error' | 'info') => void;
@@ -23,6 +39,10 @@ export const useAppStore = create<AppState>()(
     (set) => ({
       stats: {
         totalActions: 0,
+        tasksCompleted: 0,
+        projectsActive: 0,
+        teamMembers: 0,
+        inventoryItems: 0,
         imageConversions: 0,
         linksGenerated: 0,
         zipsCreated: 0,
@@ -30,6 +50,8 @@ export const useAppStore = create<AppState>()(
         unitConversions: 0,
         socialDownloads: 0,
       },
+      projects: [],
+      team: [],
       incrementStat: (key) => 
         set((state) => ({
           stats: {
@@ -38,6 +60,17 @@ export const useAppStore = create<AppState>()(
             totalActions: state.stats.totalActions + 1,
           }
         })),
+      addProject: (project) => set((state) => ({
+        projects: [...state.projects, { ...project, id: Math.random().toString(36).substring(7) }]
+      })),
+      addTeamMember: (member) => set((state) => ({
+        team: [...state.team, { ...member, id: Math.random().toString(36).substring(7) }]
+      })),
+      setProjects: (projects) => set({ projects }),
+      setTeam: (team) => set({ team }),
+      
+      isAdmin: false,
+      setAdmin: (isAdmin) => set({ isAdmin }),
       
       notifications: [],
       addNotification: (message, type = 'success') => {

@@ -8,18 +8,17 @@ import FormData from 'form-data';
 import fs from 'fs';
 import os from 'os';
 import { createServer as createViteServer } from 'vite';
-import * as admin from 'firebase-admin';
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getFirestore, Firestore } from 'firebase-admin/firestore';
 
-let db: admin.firestore.Firestore;
+let db: Firestore;
 
 function getDb() {
   if (!db) {
-    if (admin.apps.length === 0) {
-      admin.initializeApp({
-        credential: admin.credential.applicationDefault()
-      });
+    if (getApps().length === 0) {
+      initializeApp();
     }
-    db = admin.firestore();
+    db = getFirestore();
   }
   return db;
 }
@@ -83,7 +82,7 @@ app.post('/api/video-to-mp3', upload.single('video'), (req, res) => {
     .save(outputPath);
 });
 
-// 2. Image to Link (using catbox.moe for permanent hosting)
+// 2. Image to Link (using catbox.moe)
 app.post('/api/image-to-link', upload.single('image'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No image file provided' });
@@ -95,18 +94,22 @@ app.post('/api/image-to-link', upload.single('image'), async (req, res) => {
     formData.append('fileToUpload', fs.createReadStream(req.file.path));
 
     const response = await axios.post('https://catbox.moe/user/api.php', formData, {
-      headers: formData.getHeaders(),
+      headers: {
+        ...formData.getHeaders(),
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      },
+      timeout: 30000
     });
 
-    if (typeof response.data === 'string' && response.data.includes('http')) {
+    if (typeof response.data === 'string' && response.data.trim().startsWith('http')) {
       res.json({ url: response.data.trim() });
     } else {
-      console.error('Catbox error response:', response.data);
-      res.status(500).json({ error: 'Failed to host image. Please try another file.' });
+      console.error('Catbox unexpected response:', response.data);
+      res.status(500).json({ error: 'Image hosting failed. Response: ' + String(response.data).substring(0, 50) });
     }
   } catch (error: any) {
-    console.error('Image upload error:', error.message);
-    res.status(500).json({ error: 'Image hosting service is currently busy. Try again in a moment.' });
+    console.error('Image upload detailed error:', error.response?.data || error.message);
+    res.status(500).json({ error: 'Failed to host image. Please try a smaller file or another format.' });
   } finally {
     fs.unlink(req.file.path, () => {});
   }
@@ -119,37 +122,53 @@ app.post('/api/social-download', async (req, res) => {
     return res.status(400).json({ error: 'Please provide a valid URL' });
   }
 
-  try {
-    // cobalt API (co.wuk.sh)
-    const response = await axios.post('https://co.wuk.sh/api/json', {
-      url: url,
-      vQuality: "1080",
-      filenamePattern: "pretty",
-      isAudioOnly: format === 'mp3',
-      isNoTTWatermark: true,
-      audioFormat: "mp3"
-    }, {
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-      },
-      timeout: 25000 // Increased timeout for heavy videos
-    });
+  // Try multiple cobalt instances for reliability
+  const instances = [
+    'https://api.cobalt.tools/api/json',
+    'https://cobalt.tools/api/json',
+    'https://cobalt-api.v06.me/api/json'
+  ];
 
-    if (response.data.status === 'error') {
-      return res.status(400).json({ error: response.data.text || 'The service could not process this link.' });
+  let lastError = null;
+
+  for (const instance of instances) {
+    try {
+      const response = await axios.post(instance, {
+        url: url,
+        vQuality: "1080",
+        filenamePattern: "pretty",
+        isAudioOnly: format === 'mp3',
+        isNoTTWatermark: true,
+        audioFormat: "mp3"
+      }, {
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        },
+        timeout: 25000
+      });
+
+      if (response.data.status === 'error') {
+        return res.status(400).json({ error: response.data.text || 'The service could not process this link.' });
+      }
+
+      if (response.data.status === 'picker') {
+        return res.status(400).json({ error: 'This link contains multiple items. Please provide a direct link to a single video.' });
+      }
+
+      return res.json(response.data);
+    } catch (error: any) {
+      console.warn(`Cobalt instance ${instance} failed:`, error.message);
+      lastError = error;
+      continue; // Try next instance
     }
-
-    if (response.data.status === 'picker') {
-      return res.status(400).json({ error: 'This link contains multiple items. Please provide a direct link to a single video.' });
-    }
-
-    res.json(response.data);
-  } catch (error: any) {
-    console.error('Download Proxy Error:', error.message);
-    const msg = error.response?.data?.text || 'Failed to fetch video. Ensure the link is public and supported.';
-    res.status(500).json({ error: msg });
   }
+
+  console.error('All social download instances failed:', lastError?.message);
+  res.status(500).json({ 
+    error: 'All video fetching services are currently unavailable. Please try again later or check if the URL is public.' 
+  });
 });
 
 // 4. Proxy Download to force file save

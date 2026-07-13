@@ -1,16 +1,112 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // 1. Global Safety Net
     match /{document=**} {
       allow read, write: if false;
     }
-    
-    match /shortlinks/{linkId} {
-      allow read: if true;
-      allow create: if request.resource.data.keys().hasAll(['originalUrl', 'createdAt'])
-                    && request.resource.data.keys().size() == 2
-                    && request.resource.data.originalUrl is string
-                    && request.resource.data.createdAt is string;
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(data) {
+      return isSignedIn() && data.ownerId == request.auth.uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Helpers ---
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['name', 'status', 'progress', 'createdAt', 'updatedAt', 'ownerId'])
+        && data.keys().size() == 6
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.status in ['active', 'completed', 'on-hold']
+        && data.progress is number && data.progress >= 0 && data.progress <= 100
+        && data.createdAt == (resource == null ? request.time : resource.data.createdAt)
+        && data.updatedAt == request.time
+        && data.ownerId == request.auth.uid;
+    }
+
+    function isValidTeamMember(data) {
+      return data.keys().hasAll(['name', 'role', 'status', 'createdAt', 'updatedAt', 'ownerId'])
+        && data.keys().size() == 6
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 100
+        && data.status in ['online', 'offline']
+        && data.createdAt == (resource == null ? request.time : resource.data.createdAt)
+        && data.updatedAt == request.time
+        && data.ownerId == request.auth.uid;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll(['name', 'sku', 'stock', 'minStock', 'price', 'category', 'createdAt', 'updatedAt', 'ownerId'])
+        && data.keys().size() == 9
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 50
+        && data.stock is number && data.stock >= 0
+        && data.minStock is number && data.minStock >= 0
+        && data.price is number && data.price >= 0
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+        && data.createdAt == (resource == null ? request.time : resource.data.createdAt)
+        && data.updatedAt == request.time
+        && data.ownerId == request.auth.uid;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['text', 'senderName', 'senderId', 'timestamp'])
+        && data.keys().size() == 4
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderId == request.auth.uid
+        && data.timestamp == request.time;
+    }
+
+    // --- Collection Matches ---
+
+    match /projects/{projectId} {
+      allow get: if isOwner(existing());
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(projectId) && isValidProject(incoming());
+      allow update: if isOwner(existing()) && isValidProject(incoming())
+        && incoming().diff(existing()).affectedKeys().hasAny(['name', 'status', 'progress', 'updatedAt']);
+      allow delete: if isOwner(existing());
+    }
+
+    match /team/{memberId} {
+      allow get: if isOwner(existing());
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(memberId) && isValidTeamMember(incoming());
+      allow update: if isOwner(existing()) && isValidTeamMember(incoming())
+        && incoming().diff(existing()).affectedKeys().hasAny(['name', 'role', 'status', 'updatedAt']);
+      allow delete: if isOwner(existing());
+    }
+
+    match /inventory/{itemId} {
+      allow get: if isOwner(existing());
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(itemId) && isValidInventoryItem(incoming());
+      allow update: if isOwner(existing()) && isValidInventoryItem(incoming())
+        && incoming().diff(existing()).affectedKeys().hasAny(['name', 'sku', 'stock', 'minStock', 'price', 'category', 'updatedAt']);
+      allow delete: if isOwner(existing());
+    }
+
+    match /messages/{messageId} {
+      allow list: if isSignedIn();
+      allow get: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(messageId) && isValidMessage(incoming());
       allow update, delete: if false;
     }
   }
