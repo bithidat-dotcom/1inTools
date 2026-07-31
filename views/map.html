@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Fleet Tracking & Telemetry Dashboard</title>
+
+    <!-- Resource Pre-connections for Ultra-Fast Tile Loading -->
+    <link rel="preconnect" href="https://a.tile.openstreetmap.org">
+    <link rel="preconnect" href="https://b.tile.openstreetmap.org">
+    <link rel="preconnect" href="https://c.tile.openstreetmap.org">
+    <link rel="preconnect" href="https://basemaps.cartocdn.com">
+    <link rel="dns-prefetch" href="https://server.arcgisonline.com">
+
+    <!-- Leaflet CSS & Tailwind CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        body {
+            background-color: #0b0f19;
+            color: #f8fafc;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 1;
+            background: #0b0f19;
+        }
+
+        /* Modern Glassmorphism Styling */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        /* Hardware GPU Accelerated Vehicle Marker */
+        .custom-marker {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 44px;
+            height: 44px;
+            will-change: transform;
+            transform: translateZ(0);
+        }
+        
+        .marker-body {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+            position: absolute;
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.6), 0 4px 6px rgba(0,0,0,0.4);
+            border: 2.5px solid #ffffff;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            will-change: transform;
+        }
+
+        /* Active Radar Ring Effect */
+        .radar-ring {
+            position: absolute;
+            width: 54px;
+            height: 54px;
+            border-radius: 50%;
+            border: 2px solid rgba(59, 130, 246, 0.5);
+            animation: radarPulse 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+            pointer-events: none;
+        }
+
+        @keyframes radarPulse {
+            0% { transform: scale(0.5); opacity: 0.9; }
+            100% { transform: scale(1.8); opacity: 0; }
+        }
+
+        .marker-icon {
+            color: white;
+            font-size: 16px;
+            transition: transform 0.3s ease;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.5);
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="relative flex flex-col h-screen w-screen overflow-hidden">
+
+    <!-- Loading Overlay -->
+    <div id="loader" class="absolute inset-0 bg-slate-950/90 backdrop-blur-md z-[2000] flex flex-col items-center justify-center transition-opacity duration-500">
+        <div class="relative flex items-center justify-center">
+            <div class="w-16 h-16 border-4 border-blue-500/20 border-t-blue-500 rounded-full animate-spin"></div>
+            <i class="fa-solid fa-satellite text-blue-400 text-xl absolute"></i>
+        </div>
+        <p class="mt-4 text-slate-300 font-medium text-sm tracking-wide">Initializing Telemetry Engine...</p>
+    </div>
+
+    <!-- Top Overlay Controls -->
+    <div class="absolute top-4 left-4 right-4 z-[1000] flex flex-col md:flex-row justify-between items-start md:items-center gap-3 pointer-events-none">
+        
+        <!-- Target ID & Live Status Card -->
+        <div class="glass-panel px-4 py-3 rounded-2xl flex items-center gap-4 pointer-events-auto shadow-2xl">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                    <i class="fa-solid fa-truck-fast text-lg"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Target ID</span>
+                        <span id="auto-follow-badge" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">Locked</span>
+                    </div>
+                    <h2 class="text-base font-bold text-white tracking-wide" id="display-id">ID: --</h2>
+                </div>
+            </div>
+
+            <div class="h-8 w-[1px] bg-slate-700/60 hidden sm:block"></div>
+
+            <!-- Live Status Indicator -->
+            <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/60 border border-slate-800">
+                <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="status-text" class="text-xs font-semibold text-slate-300">Connecting</span>
+            </div>
+        </div>
+
+        <!-- Quick UX Actions & Layer Switcher -->
+        <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+            <!-- Style Selector -->
+            <div class="glass-panel p-1 rounded-xl flex items-center gap-1 shadow-lg">
+                <button id="btn-detailed" onclick="switchTileLayer('detailed')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-white bg-blue-600/80 transition-all">Standard</button>
+                <button id="btn-clean" onclick="switchTileLayer('clean')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition-all">Clean</button>
+                <button id="btn-satellite" onclick="switchTileLayer('satellite')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition-all">Satellite</button>
+                <button id="btn-dark" onclick="switchTileLayer('dark')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition-all">Dark</button>
+            </div>
+
+            <!-- Actions -->
+            <div class="flex gap-2">
+                <button id="recenter-btn" onclick="toggleAutoFollow(true)" class="glass-panel p-2.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 transition-all flex items-center gap-2 shadow-lg">
+                    <i class="fa-solid fa-crosshairs text-blue-400 text-sm"></i>
+                    <span class="hidden sm:inline">Recenter Target</span>
+                </button>
+                <button id="sim-toggle-btn" onclick="toggleSimulationMode()" class="glass-panel p-2.5 rounded-xl text-xs font-semibold text-amber-300 hover:text-white hover:bg-slate-800/80 transition-all flex items-center gap-2 shadow-lg">
+                    <i id="sim-icon" class="fa-solid fa-play text-amber-400 text-sm"></i>
+                    <span class="hidden sm:inline" id="sim-label">Simulate Path</span>
+                </button>
+                <button onclick="toggleLogsDrawer()" class="glass-panel p-2.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 transition-all flex items-center gap-2 shadow-lg">
+                    <i class="fa-solid fa-list-ul text-emerald-400 text-sm"></i>
+                    <span class="hidden sm:inline">Logs</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Map Canvas Container -->
+    <div id="map"></div>
+
+    <!-- Bottom Telemetry HUD Bar -->
+    <div class="absolute bottom-4 left-4 right-4 z-[1000] pointer-events-none">
+        <div class="glass-panel max-w-4xl mx-auto p-3.5 rounded-2xl pointer-events-auto flex flex-wrap items-center justify-between gap-4 shadow-2xl">
+            <!-- Coordinates -->
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-slate-400">
+                    <i class="fa-solid fa-location-dot text-sm"></i>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Coordinates</div>
+                    <div class="text-xs font-mono font-bold text-slate-200 flex gap-2">
+                        <span>Lat: <span id="lat-val" class="text-blue-400">0.0000</span></span>
+                        <span>Lng: <span id="lng-val" class="text-blue-400">0.0000</span></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Calculated Speed -->
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-amber-400">
+                    <i class="fa-solid fa-gauge-high text-sm"></i>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Speed</div>
+                    <div class="text-xs font-bold text-slate-200"><span id="speed-val" class="text-amber-400 font-mono text-sm">0.0</span> km/h</div>
+                </div>
+            </div>
+
+            <!-- Heading / Bearing -->
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-indigo-400">
+                    <i class="fa-solid fa-compass text-sm"></i>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Heading</div>
+                    <div class="text-xs font-bold text-slate-200"><span id="heading-val" class="text-indigo-400 font-mono text-sm">0</span>°</div>
+                </div>
+            </div>
+
+            <!-- Distance Traveled -->
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-emerald-400">
+                    <i class="fa-solid fa-route text-sm"></i>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Distance</div>
+                    <div class="text-xs font-bold text-slate-200"><span id="distance-val" class="text-emerald-400 font-mono text-sm">0.00</span> km</div>
+                </div>
+            </div>
+
+            <!-- Updates Counter & Timestamp -->
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-purple-400">
+                    <i class="fa-solid fa-clock-rotate-left text-sm"></i>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Last Sync</div>
+                    <div class="text-xs font-mono font-semibold text-slate-300">
+                        <span id="last-update">--:--:--</span> (<span id="updates-val">0</span>)
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sliding Activity Logs Drawer -->
+    <div id="logs-drawer" class="absolute top-0 right-0 bottom-0 w-80 max-w-[85vw] glass-panel z-[1500] transform translate-x-full transition-transform duration-300 p-4 flex flex-col shadow-2xl">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-700/60">
+            <h3 class="font-bold text-sm text-white flex items-center gap-2">
+                <i class="fa-solid fa-list-ul text-emerald-400"></i> Telemetry Logs
+            </h3>
+            <button onclick="toggleLogsDrawer()" class="text-slate-400 hover:text-white p-1">
+                <i class="fa-solid fa-xmark text-base"></i>
+            </button>
+        </div>
+        <div id="logs-container" class="flex-1 overflow-y-auto my-3 space-y-2 pr-1">
+            <p class="text-xs text-slate-500 italic text-center mt-4">Waiting for streaming updates...</p>
+        </div>
+        <button onclick="clearLogs()" class="w-full py-2 bg-slate-800/80 hover:bg-slate-700 text-xs text-slate-300 rounded-xl transition-all border border-slate-700">
+            Clear Logs
+        </button>
+    </div>
+
+    <!-- Socket.io and Leaflet Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/socket.io@4.8.1/client-dist/socket.io.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            const displayId = document.querySelector("#display-id");
+            const statusDot = document.querySelector("#status-dot");
+            const statusText = document.querySelector("#status-text");
+            const autoFollowBadge = document.querySelector("#auto-follow-badge");
+
+            const latVal = document.querySelector("#lat-val");
+            const lngVal = document.querySelector("#lng-val");
+            const speedVal = document.querySelector("#speed-val");
+            const headingVal = document.querySelector("#heading-val");
+            const distanceVal = document.querySelector("#distance-val");
+            const lastUpdateText = document.querySelector("#last-update");
+            const updatesVal = document.querySelector("#updates-val");
+            const logsContainer = document.querySelector("#logs-container");
+
+            const id = new URLSearchParams(location.search).get("id") || "FLEET-UNIT-01";
+            displayId.innerHTML = `ID: ${id}`;
+
+            // Parse Initial LatLng injected from backend or fallback to defaults
+            let latLng = [22.7010, 90.3535]; // Barishal coordinates fallback
+            try {
+                latLng = JSON.parse(`{{ data }}`);
+            } catch (e) {
+                latLng = [22.7010, 90.3535];
+            }
+
+            // High Performance Leaflet Map Setup (preferCanvas: true)
+            const map = L.map('map', {
+                zoomControl: false,
+                preferCanvas: true
+            }).setView(latLng, 15);
+
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            // Tile Provider Preset Definitions
+            const tileLayers = {
+                detailed: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    keepBuffer: 6,
+                    updateWhenIdle: false,
+                    attribution: '© OpenStreetMap'
+                }),
+                clean: L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                    maxZoom: 19,
+                    keepBuffer: 6,
+                    updateWhenIdle: false,
+                    attribution: '© CARTO'
+                }),
+                satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                    maxZoom: 18,
+                    keepBuffer: 6,
+                    updateWhenIdle: false,
+                    attribution: '© Esri'
+                }),
+                dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                    maxZoom: 19,
+                    keepBuffer: 6,
+                    updateWhenIdle: false,
+                    attribution: '© CARTO'
+                })
+            };
+
+            let currentTileLayer = tileLayers.detailed;
+            currentTileLayer.addTo(map);
+
+            // Hide Loader once initial tiles finish rendering
+            currentTileLayer.once('load', () => {
+                hideLoader();
+            });
+            setTimeout(hideLoader, 1200); // Safety timeout
+
+            function hideLoader() {
+                const loader = document.getElementById('loader');
+                if (loader && loader.style.display !== 'none') {
+                    loader.style.opacity = '0';
+                    setTimeout(() => loader.style.display = 'none', 500);
+                }
+            }
+
+            // Tile Layer Switcher Helper Function
+            window.switchTileLayer = function(layerName) {
+                if (!tileLayers[layerName]) return;
+                map.removeLayer(currentTileLayer);
+                currentTileLayer = tileLayers[layerName];
+                currentTileLayer.addTo(map);
+
+                // Update Button Active States
+                ['detailed', 'clean', 'satellite', 'dark'].forEach(key => {
+                    const btn = document.getElementById(`btn-${key}`);
+                    if (btn) {
+                        if (key === layerName) {
+                            btn.className = "px-2.5 py-1.5 rounded-lg text-xs font-medium text-white bg-blue-600/80 transition-all";
+                        } else {
+                            btn.className = "px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition-all";
+                        }
+                    }
+                });
+
+                addLogEntry(`Switched map layer to: ${layerName.toUpperCase()}`);
+            };
+
+            // Custom Hardware Accelerated Vehicle Icon
+            const vehicleIcon = L.divIcon({
+                className: 'custom-marker',
+                html: `
+                    <div class="radar-ring"></div>
+                    <div class="marker-body" id="vehicle-marker-body">
+                        <i class="fa-solid fa-location-arrow marker-icon" id="vehicle-arrow"></i>
+                    </div>
+                `,
+                iconSize: [44, 44],
+                iconAnchor: [22, 22]
+            });
+
+            const vehicleMarker = L.marker(latLng, { icon: vehicleIcon }).addTo(map);
+            
+            // Route Trail Polyline
+            const routePolyline = L.polyline([latLng], {
+                color: '#3b82f6',
+                weight: 4,
+                opacity: 0.8,
+                smoothFactor: 1
+            }).addTo(map);
+
+            // State Tracking Variables
+            let isAutoFollow = true;
+            let totalDistanceKm = 0;
+            let totalUpdates = 0;
+            let lastPosition = { lat: latLng[0], lng: latLng[1] };
+            let currentHeading = 0;
+
+            // Detect user manual pan to break auto-follow lock
+            map.on('dragstart', () => {
+                toggleAutoFollow(false);
+            });
+
+            window.toggleAutoFollow = function(enable) {
+                isAutoFollow = enable;
+                if (enable) {
+                    autoFollowBadge.textContent = "Locked";
+                    autoFollowBadge.className = "px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+                    map.panTo([lastPosition.lat, lastPosition.lng], { animate: true });
+                    addLogEntry("Camera target auto-follow re-locked.");
+                } else {
+                    autoFollowBadge.textContent = "Manual";
+                    autoFollowBadge.className = "px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30";
+                }
+            };
+
+            // Math Utilities for Telemetry
+            function calculateDistance(lat1, lon1, lat2, lon2) {
+                const R = 6371; // Earth radius in km
+                const dLat = (lat2 - lat1) * Math.PI / 180;
+                const dLon = (lon2 - lon1) * Math.PI / 180;
+                const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                          Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                return R * c;
+            }
+
+            function calculateBearing(lat1, lon1, lat2, lon2) {
+                const dLon = (lon2 - lon1) * Math.PI / 180;
+                const y = Math.sin(dLon) * Math.cos(lat2 * Math.PI / 180);
+                const x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) -
+                          Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos(dLon);
+                let brng = Math.atan2(y, x) * 180 / Math.PI;
+                return (brng + 360) % 360;
+            }
+
+            // Central Telemetry Position Handler
+            function updateTelemetryPosition(newLat, newLng, speed = null) {
+                const prevLat = lastPosition.lat;
+                const prevLng = lastPosition.lng;
+
+                // Update Marker Position
+                vehicleMarker.setLatLng([newLat, newLng]);
+                routePolyline.addLatLng([newLat, newLng]);
+
+                // Calculate Distance & Bearing
+                const distStep = calculateDistance(prevLat, prevLng, newLat, newLng);
+                if (distStep > 0.0001) { // Ignore micro noise
+                    totalDistanceKm += distStep;
+                    currentHeading = Math.round(calculateBearing(prevLat, prevLng, newLat, newLng));
+                }
+
+                // Estimated or provided speed
+                let calcSpeed = speed;
+                if (calcSpeed === null || calcSpeed === undefined) {
+                    calcSpeed = distStep > 0 ? (distStep * 3600 / 2) : 0; // rough approx km/h
+                }
+
+                // Smooth Marker Rotation
+                const markerBody = document.getElementById("vehicle-marker-body");
+                if (markerBody) {
+                    markerBody.style.transform = `rotate(${currentHeading}deg)`;
+                }
+
+                // Update HUD Elements
+                latVal.textContent = newLat.toFixed(5);
+                lngVal.textContent = newLng.toFixed(5);
+                speedVal.textContent = Math.min(Math.round(calcSpeed * 10) / 10, 140).toFixed(1);
+                headingVal.textContent = currentHeading;
+                distanceVal.textContent = totalDistanceKm.toFixed(2);
+                
+                totalUpdates++;
+                updatesVal.textContent = totalUpdates;
+
+                const now = new Date();
+                lastUpdateText.textContent = now.toTimeString().split(' ')[0];
+
+                // Camera follow
+                if (isAutoFollow) {
+                    map.panTo([newLat, newLng], { animate: true, duration: 0.8 });
+                }
+
+                lastPosition = { lat: newLat, lng: newLng };
+            }
+
+            // Socket.io Real-time Connection Setup
+            let socket = null;
+            try {
+                socket = io({ timeout: 4000, recloat: true });
+
+                socket.on('connect', () => {
+                    statusDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse";
+                    statusText.textContent = "Live Stream";
+                    statusText.className = "text-xs font-semibold text-emerald-400";
+                    addLogEntry("Connected to WebSocket telemetry server.");
+                });
+
+                socket.on('disconnect', () => {
+                    statusDot.className = "w-2.5 h-2.5 rounded-full bg-rose-500";
+                    statusText.textContent = "Offline";
+                    statusText.className = "text-xs font-semibold text-rose-400";
+                    addLogEntry("WebSocket connection dropped.");
+                });
+
+                // Listen to standard position events
+                socket.on('telemetry', (data) => {
+                    if (data && data.lat && data.lng) {
+                        updateTelemetryPosition(data.lat, data.lng, data.speed);
+                        addLogEntry(`Live Ping: [${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}] ${data.speed ? data.speed + ' km/h' : ''}`);
+                    }
+                });
+
+                socket.on('location', (data) => {
+                    if (data && data.lat && data.lng) {
+                        updateTelemetryPosition(data.lat, data.lng, data.speed);
+                    }
+                });
+            } catch (err) {
+                console.warn("Socket.io fallback:", err);
+            }
+
+            // Built-in Realistic Route Simulator for Standalone Demo
+            let simulationInterval = null;
+            let isSimulating = false;
+
+            // Barishal / Urban loop simulation waypoints
+            const simWaypoints = [
+                [22.7010, 90.3535],
+                [22.7025, 90.3560],
+                [22.7048, 90.3595],
+                [22.7080, 90.3620],
+                [22.7115, 90.3610],
+                [22.7140, 90.3580],
+                [22.7155, 90.3530],
+                [22.7130, 90.3480],
+                [22.7090, 90.3460],
+                [22.7050, 90.3485],
+                [22.7010, 90.3535]
+            ];
+
+            let simSegmentIndex = 0;
+            let simProgress = 0;
+
+            window.toggleSimulationMode = function() {
+                const simBtnIcon = document.getElementById("sim-icon");
+                const simBtnLabel = document.getElementById("sim-label");
+
+                if (isSimulating) {
+                    clearInterval(simulationInterval);
+                    isSimulating = false;
+                    simBtnIcon.className = "fa-solid fa-play text-amber-400 text-sm";
+                    simBtnLabel.textContent = "Simulate Path";
+                    statusDot.className = "w-2.5 h-2.5 rounded-full bg-slate-500";
+                    statusText.textContent = "Paused";
+                    statusText.className = "text-xs font-semibold text-slate-400";
+                    addLogEntry("Simulation engine paused.");
+                } else {
+                    isSimulating = true;
+                    simBtnIcon.className = "fa-solid fa-pause text-amber-400 text-sm";
+                    simBtnLabel.textContent = "Pause Sim";
+                    statusDot.className = "w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse";
+                    statusText.textContent = "Simulating";
+                    statusText.className = "text-xs font-semibold text-amber-400";
+                    addLogEntry("Simulation mode started.");
+
+                    simulationInterval = setInterval(() => {
+                        const p1 = simWaypoints[simSegmentIndex];
+                        const p2 = simWaypoints[(simSegmentIndex + 1) % simWaypoints.length];
+
+                        simProgress += 0.08;
+                        if (simProgress >= 1) {
+                            simProgress = 0;
+                            simSegmentIndex = (simSegmentIndex + 1) % simWaypoints.length;
+                        }
+
+                        // Interpolate coordinates
+                        const curLat = p1[0] + (p2[0] - p1[0]) * simProgress;
+                        const curLng = p1[1] + (p2[1] - p1[1]) * simProgress;
+
+                        // Simulated Speed calculation
+                        const simSpeed = 38 + Math.sin(Date.now() / 1000) * 12 + (Math.random() * 4);
+
+                        updateTelemetryPosition(curLat, curLng, simSpeed);
+
+                        if (totalUpdates % 10 === 0) {
+                            addLogEntry(`Sim Sync #${totalUpdates}: [${curLat.toFixed(4)}, ${curLng.toFixed(4)}] @ ${simSpeed.toFixed(1)} km/h`);
+                        }
+                    }, 800);
+                }
+            };
+
+            // Activity Logs Drawer Functions
+            window.toggleLogsDrawer = function() {
+                const drawer = document.getElementById("logs-drawer");
+                drawer.classList.toggle("translate-x-full");
+            };
+
+            function addLogEntry(text) {
+                if (!logsContainer) return;
+
+                // Remove placeholder text if present
+                if (logsContainer.children.length === 1 && logsContainer.children[0].tagName === 'P') {
+                    logsContainer.innerHTML = '';
+                }
+
+                const timeStr = new Date().toLocaleTimeString();
+                const logItem = document.createElement("div");
+                logItem.className = "p-2 rounded-lg bg-slate-900/60 border border-slate-800 text-[11px] font-mono flex items-start gap-2 text-slate-300";
+                logItem.innerHTML = `
+                    <span class="text-slate-500 font-bold shrink-0">${timeStr}</span>
+                    <span class="text-slate-200 leading-tight">${text}</span>
+                `;
+
+                logsContainer.prepend(logItem);
+
+                // Limit max logs stored
+                if (logsContainer.children.length > 50) {
+                    logsContainer.removeChild(logsContainer.lastChild);
+                }
+            }
+
+            window.clearLogs = function() {
+                logsContainer.innerHTML = `<p class="text-xs text-slate-500 italic text-center mt-4">Waiting for streaming updates...</p>`;
+            };
+
+            // Initialize default log entry
+            addLogEntry(`System initialised. Target ID: ${id}`);
+            updateTelemetryPosition(latLng[0], latLng[1], 0);
+        });
+    </script>
+</body>
+</html>

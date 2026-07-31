@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Location Dashboard</title>
+    <!-- Bulma for components, Tailwind for spacing/utilities -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bulma/1.0.2/css/bulma.min.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <style>
+        body { background-color: #f1f5f9; min-height: 100vh; }
+        .target-card { transition: all 0.3s ease; border-left: 4px solid #3b82f6; }
+        .target-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        
+        /* New target real-time entry animation */
+        @keyframes highlightPulse {
+            0% { background-color: #dcfce7; border-left-color: #22c55e; transform: scale(1.02); }
+            100% { background-color: #ffffff; border-left-color: #3b82f6; transform: scale(1); }
+        }
+        .new-target-anim {
+            animation: highlightPulse 2.5s ease-out;
+        }
+    </style>
+</head>
+<body class="pb-10">
+
+    <!-- Toast Notification Container for Real-time Alerts -->
+    <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:max-w-xs z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Header Section -->
+    <header class="bg-slate-900 text-white p-4 sm:p-6 shadow-lg mb-6">
+        <div class="container max-w-2xl mx-auto text-center">
+            <h1 class="title is-4 sm:is-3 has-text-white mb-2 flex items-center justify-center gap-2">
+                <i class="fa-solid fa-satellite-dish text-blue-400"></i> Location Tracker
+            </h1>
+            <p class="text-slate-400 text-xs sm:text-sm mb-4">Real-time target monitoring dashboard</p>
+            
+            <!-- URL Copy Box -->
+            <div class="bg-slate-800 p-2 sm:p-3 rounded-lg flex items-center justify-between border border-slate-700">
+                <code id="target-url" class="text-blue-300 bg-transparent text-xs sm:text-sm truncate mr-2 select-all">{{ global.remoteURL }}/weather</code>
+                <button onclick="copyURL()" class="button is-small is-primary is-light shrink-0">
+                    <span class="icon"><i class="fa-solid fa-copy"></i></span>
+                    <span class="hidden sm:inline">Copy</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Targets Section -->
+    <section class="container max-w-2xl px-4 mx-auto">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="title is-5 text-slate-700 m-0">Active Targets</h2>
+            <span class="tag is-info is-medium is-rounded" id="count-badge">0</span>
+        </div>
+
+        <div id="tar-content" class="flex flex-col gap-3">
+            <!-- Server-Side Rendered Targets -->
+            {{ for(value, key in TARGETS) }}
+            <div class="card target-card rounded-lg overflow-hidden shadow-sm">
+                <div class="card-content p-3 sm:p-4 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <i class="fa-solid fa-user-circle text-xl sm:text-2xl text-slate-400 shrink-0"></i>
+                        <span class="font-bold text-slate-800 text-sm sm:text-base truncate">{{ key }}</span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <a href="/map?id={{ key }}" class="button is-small is-link">
+                            <i class="fa-solid fa-map-location-dot sm:mr-1"></i>
+                            <span class="hidden sm:inline">View Map</span>
+                        </a>
+                        <button onclick="removeTarget(this)" class="button is-small is-danger is-light" title="Remove Target">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            {{/}}
+        </div>
+    </section>
+
+    <script src="https://cdn.jsdelivr.net/npm/socket.io@4.8.1/client-dist/socket.io.min.js"></script>
+    <script>
+        const content = document.querySelector("#tar-content");
+        const badge = document.querySelector("#count-badge");
+        let count = document.querySelectorAll('.target-card').length;
+        badge.innerText = count;
+
+        // Copy functionality
+        function copyURL() {
+            const url = document.getElementById("target-url").innerText;
+            navigator.clipboard.writeText(url).then(() => {
+                showToast("Link copied to clipboard!", "is-info");
+            });
+        }
+
+        // Remove Target Card Function
+        function removeTarget(button) {
+            const card = button.closest('.target-card');
+            if (card) {
+                card.style.opacity = '0';
+                card.style.transform = 'scale(0.95)';
+                setTimeout(() => {
+                    card.remove();
+                    count = Math.max(0, count - 1);
+                    badge.innerText = count;
+                }, 200);
+            }
+        }
+
+        // Real-time Toast Alerts
+        function showToast(message, type = "is-success") {
+            const toastContainer = document.getElementById("toast-container");
+            const toast = document.createElement("div");
+            toast.className = `notification ${type} is-light p-3 text-xs sm:text-sm flex items-center justify-between shadow-lg pointer-events-auto rounded-lg mb-0`;
+            toast.innerHTML = `
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-bell"></i>
+                    <span>${message}</span>
+                </div>
+                <button class="delete" onclick="this.parentElement.remove()"></button>
+            `;
+            toastContainer.appendChild(toast);
+            setTimeout(() => {
+                if (toast.parentNode) toast.remove();
+            }, 4000);
+        }
+
+        // Socket Logic
+        const socket = io("", {
+            secure: true,
+            path: "/socket.io",
+            transports: ['websocket']
+        });
+
+        socket.on("user-connected", newId => {
+            const div = document.createElement('div');
+            div.className = "card target-card rounded-lg overflow-hidden shadow-sm new-target-anim";
+            div.innerHTML = `
+                <div class="card-content p-3 sm:p-4 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <i class="fa-solid fa-user-circle text-xl sm:text-2xl text-blue-500 shrink-0"></i>
+                        <span class="font-bold text-slate-800 text-sm sm:text-base truncate">${newId}</span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <a href="/map?id=${newId}" class="button is-small is-link">
+                            <i class="fa-solid fa-map-location-dot sm:mr-1"></i>
+                            <span class="hidden sm:inline">View Map</span>
+                        </a>
+                        <button onclick="removeTarget(this)" class="button is-small is-danger is-light" title="Remove Target">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+            
+            // Add new target to the top of the list
+            content.prepend(div);
+            count++;
+            badge.innerText = count;
+
+            // Trigger real-time popup alert
+            showToast(`New target connected: <strong>${newId}</strong>`);
+        });
+    </script>
+</body>
+</html>

@@ -1,6 +1,0 @@
-{
-  "name": "Wavefi",
-  "description": "A comprehensive business management suite for teams, projects, and inventory tracking.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

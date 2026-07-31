@@ -1,20 +1,30 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
-
-# Run and deploy your AI Studio app
-
-This contains everything you need to run your app locally.
-
-View your app in AI Studio: https://ai.studio/apps/eca8d8d6-192b-4865-bf56-153703dc2b8b
-
-## Run Locally
-
-**Prerequisites:**  Node.js
+# Live Location Tracker
+- **Live Location Tracker** It allows you to track live GPS coordinates in real-time and provides visual representations on a map, making it a great tool for showcasing in seminars, educational environments, and ethical hacking demonstrations.
 
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Prerequisites
+To get this application up and running, ensure you have the following:
+- **Node.js** (v16 or higher)
+
+## Installation
+1. **Clone the repository**:
+```bash
+git clone https://github.com/madhanmaaz/live-location-tracker.git
+cd live-location-tracker
+```
+
+2. **Install dependencies**:
+```bash
+npm install
+```
+
+3. **Run the application:**
+```bash
+npm start
+```
+
+4. Login credentials
+```js
+username: admin
+password: admin
+```"# Location_tracker_pd-4" 
